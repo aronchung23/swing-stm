@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>揮出 STM！用兩塊 STM32 打體感羽球</title>
+<meta name="description" content="以兩塊 STM32 B-L475E-IOT01A 開發板作為體感羽球拍的期末專題：實機示範影片、可在瀏覽器執行的電腦對打畫面，以及原始碼、書面報告與簡報的連結。">
+<link rel="icon" href="data:,">
+<style>
+  :root { --ink: #111111; --sub: #4a4f57; --rule: #111111; --link: #0b4fb3; --paper: #ffffff; }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--paper); color: var(--ink); line-height: 1.7;
+    font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", system-ui, sans-serif; font-size: 16px; }
+  a { color: var(--link); text-underline-offset: 3px; }
+  a:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+  .page { max-width: 1480px; margin: 0 auto; padding: 22px 32px 28px; }
+
+  header { border-bottom: 2px solid var(--rule); padding-bottom: 14px; }
+  .kicker { margin: 0; font-size: 14px; color: var(--sub); letter-spacing: 1px; }
+  h1 { margin: 2px 0 8px; font-size: 30px; line-height: 1.3; font-weight: 800; }
+  .lead { margin: 0; max-width: 62em; }
+  .links { display: flex; flex-wrap: wrap; gap: 8px 12px; margin: 12px 0 0; padding: 0; list-style: none; }
+  .links a { display: inline-block; padding: 5px 14px; border: 1px solid var(--link); text-decoration: none; font-weight: 700; }
+  .links a:hover { background: var(--link); color: var(--paper); }
+
+  main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px 24px; margin-top: 18px; }
+  @media (min-width: 1080px) { main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+  section { min-width: 0; }
+  h2 { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 8px; font-size: 19px; font-weight: 800; }
+  h2 a { font-size: 15px; font-weight: 700; white-space: nowrap; }
+  .frame { position: relative; width: 100%; aspect-ratio: 16 / 9; border: 1px solid var(--rule); background: #0f1a2b; overflow: hidden; }
+  .frame > video, .frame > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+  .frame > video { background: #000; object-fit: contain; }
+  .frame .missing { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; padding: 20px;
+    text-align: center; color: #e8edf5; }
+  .frame.failed > video { display: none; }
+  .frame.failed .missing { display: flex; }
+  .caption { margin: 8px 0 0; font-size: 14.5px; color: var(--sub); }
+  .caption b { color: var(--ink); }
+
+  footer { margin-top: 22px; padding-top: 10px; border-top: 1px solid var(--rule); font-size: 13.5px; color: var(--sub); }
+  footer p { margin: 0; }
+
+  @media (max-width: 640px) {
+    .page { padding: 16px 14px 22px; }
+    h1 { font-size: 23px; }
+    body { font-size: 15px; }
+    h2 { font-size: 17px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <p class="kicker">期末專題</p>
+    <h1>揮出 STM！用兩塊 STM32 打體感羽球</h1>
+    <p class="lead">本專題以兩塊 STM32 IoT 開發板（B-L475E-IOT01A）作為羽球拍。開發板在 FreeRTOS 上以 208 Hz 取樣慣性感測器，經 Q15 定點 FIR 濾波、CUSUM 揮拍偵測與 DTW 動作分類後，以 Wi-Fi UDP 將結果送到電腦；電腦端的 Python 橋接程式轉送給瀏覽器，由 three.js 遊戲進行擊球判定、球路計算與繪圖。</p>
+    <ul class="links">
+      <li><a href="https://github.com/aronchung23/swing-stm">原始碼與 README（GitHub）</a></li>
+      <li><a href="https://github.com/aronchung23/swing-stm/blob/main/docs/report.pdf">期末書面報告（PDF）</a></li>
+      <li><a href="https://github.com/aronchung23/swing-stm/blob/main/docs/slides.pptx">簡報（PPTX）</a></li>
+    </ul>
+  </header>
+
+  <main>
+    <section aria-labelledby="h-video">
+      <h2 id="h-video"><span>1　實機示範影片</span><a href="https://youtu.be/Rr0_NMjA5PQ" target="_blank" rel="noopener">完整示範影片（YouTube）</a></h2>
+      <div class="frame" id="videoFrame">
+        <video controls muted playsinline preload="metadata" poster="media/demo.jpg" src="media/demo.mp4">此瀏覽器無法播放影片。</video>
+        <div class="missing">影片檔無法載入。</div>
+      </div>
+      <p class="caption">實機錄影的片段，已移除聲音：手持 STM32 開發板揮拍，筆記型電腦執行遊戲畫面。完整影片請見右上方的 YouTube 連結。</p>
+    </section>
+
+    <section aria-labelledby="h-game">
+      <h2 id="h-game"><span>2　即時對打：電腦對電腦</span><a href="game/index.html" target="_blank" rel="noopener">全螢幕開啟</a></h2>
+      <div class="frame">
+        <iframe src="game/index.html" title="體感羽球遊戲：電腦對電腦即時對打" allow="fullscreen"></iframe>
+      </div>
+      <p class="caption"><b>這個畫面沒有真人操作，也沒有連接開發板。</b>它是展示時使用的同一套遊戲程式，直接在此瀏覽器即時執行，兩側球員都由程式內建的電腦對手控制，一局結束後自動開始下一局。使用兩塊開發板時，球拍的姿態與揮拍由開發板量測到的資料驅動。這份網頁副本改為不連線橋接程式、不顯示選單、不播放音效，並縮小計分板以配合較小的畫面；球的物理、電腦對手與繪圖程式未更動。</p>
+    </section>
+  </main>
+
+  <footer>
+    <p>3D 繪圖使用 three.js r160（MIT 授權）。本頁的影片片段與遊戲程式皆由同一網站提供，不載入外部資源。</p>
+  </footer>
+</div>
+<script>
+  // 影片檔載入失敗時，以文字說明取代空白的播放器
+  (function () {
+    var frame = document.getElementById('videoFrame');
+    var video = frame.querySelector('video');
+    video.addEventListener('error', function () { frame.classList.add('failed'); });
+  })();
+</script>
+</body>
+</html>
