@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>訊號監看 - 體感羽球</title>
+<style>
+  html, body { margin: 0; background: #0f1a2b; color: #e8eef7;
+    font-family: "Microsoft JhengHei", "PingFang TC", system-ui, sans-serif; }
+  header { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 12px 18px;
+    border-bottom: 1px solid rgba(255,255,255,0.12); }
+  h1 { font-size: 18px; margin: 0 12px 0 0; }
+  button { font: inherit; color: inherit; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 8px; padding: 6px 14px; cursor: pointer; }
+  button.on { background: #2f7de1; border-color: #2f7de1; }
+  #stat { font-size: 13px; opacity: 0.85; }
+  main { padding: 10px 18px 24px; }
+  .plot { margin-top: 14px; }
+  .plot h2 { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
+  .plot h2 span { font-weight: 400; margin-left: 12px; font-size: 13px; }
+  canvas { width: 100%; height: 190px; display: block; background: #0a1220; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; }
+  .legend i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin: 0 5px 0 12px; }
+  #perf { font-size: 13px; margin-top: 14px; opacity: 0.9; line-height: 1.7; }
+</style>
+</head>
+<body>
+<header>
+  <h1>訊號監看</h1>
+  <button id="b0" class="on">玩家 1</button>
+  <button id="b1">玩家 2</button>
+  <button id="pause">暫停</button>
+  <span id="stat">連線中…</span>
+</header>
+<main>
+  <div class="plot">
+    <h2>角速度大小 (dps)<span class="legend"><i style="background:#6b7f99"></i>原始<i style="background:#ffd34d"></i>Q15 FIR 低通後</span></h2>
+    <canvas id="c0"></canvas>
+  </div>
+  <div class="plot">
+    <h2>CUSUM 決策函數 G[n]<span class="legend"><i style="background:#7dff9b"></i>G[n]<i style="background:#ff6b6b"></i>門檻 h = 5<i style="background:#ffffff"></i>揮拍事件</span></h2>
+    <canvas id="c1"></canvas>
+  </div>
+  <div class="plot">
+    <h2>加速度 (g)<span class="legend"><i style="background:#ff8a8a"></i>X<i style="background:#8affa0"></i>Y<i style="background:#8ab4ff"></i>Z</span></h2>
+    <canvas id="c2"></canvas>
+  </div>
+  <div id="perf"></div>
+</main>
+<script>
+const WINDOW_S = 6, RATE = 208, N = WINDOW_S * RATE;
+let player = 0, paused = false, ws = null;
+const data = [];              // {raw, filt, cusum, ax, ay, az, hit}
+let pendingHit = null, info = '', perf = '';
+let boards = [];
+
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => { ws.send(`${player}|r`); ws.send(`${player}|p`); };
+  ws.onclose = () => { document.getElementById('stat').textContent = '橋接程式未連線，重試中…'; setTimeout(connect, 1000); };
+  ws.onmessage = (ev) => {
+    const d = ev.data;
+    if (d[0] === '{') {
+      boards = JSON.parse(d).boards || [];
+      if (!boards.some(b => b.idx === player && b.open)) info = '未連線';
+      return;
+    }
+    if (+d[0] !== player) return;
+    const f = d.slice(2).split(',');
+    if (f[0] === 'R' && !paused) {
+      const v = f.slice(2).map(Number);
+      data.push({
+        ax: v[0] / 1000, ay: v[1] / 1000, az: v[2] / 1000,
+        raw: Math.hypot(v[3], v[4], v[5]) / 10,
+        filt: Math.hypot(v[6], v[7], v[8]) / 10,
+        cusum: v[9] / 100, hit: pendingHit,
+      });
+      pendingHit = null;
+      if (data.length > N) data.shift();
+    } else if (f[0] === 'H') {
+      pendingHit = +f[2];
+    } else if (f[0] === 'I') {
+      info = `板子 ${f[1]} · 取樣率 ${f[4]} Hz · ${+f[3] ? '零偏已校正' : '零偏未校正（請靜置）'} · 掉包 ${f[5]}`;
+      const port = boards.find(b => b.idx === player)?.port;
+      if (+f[2] >= 24) info += ` · CPU 忙碌 ${(+f[7] / 10).toFixed(1)}%`;      // 韌體 24 起的 Wi-Fi 版
+      if (+f[9] & 1) info += ' · 待機，拿起球拍即可喚醒';
+      if (+f[9] & 4) info += ' · 上次是看門狗重新開機';
+      if (port === 'BLE') info += ' · 原始波形請改用 USB';
+      if (port === 'Wi-Fi' && +f[2] >= 12 && !(+f[9] & 2)) info += ' · 查看波形須以 --raw 設定 Wi-Fi';
+    } else if (f[0] === 'P') {
+      perf = `FIR 低通（6 軸一筆）執行時間：手寫對稱 Q15 <b>${(f[2] / 1000).toFixed(2)} µs</b>　｜　` +
+             `CMSIS-DSP Q15 ${(f[3] / 1000).toFixed(2)} µs　｜　CMSIS-DSP float ${(f[4] / 1000).toFixed(2)} µs`;
+    }
+  };
+}
+
+function select(p) {
+  if (ws && ws.readyState === 1) { ws.send(`${player}|R`); ws.send(`${p}|r`); ws.send(`${p}|p`); }
+  player = p; data.length = 0; info = ''; perf = '';
+  document.getElementById('b0').classList.toggle('on', p === 0);
+  document.getElementById('b1').classList.toggle('on', p === 1);
+}
+document.getElementById('b0').onclick = () => select(0);
+document.getElementById('b1').onclick = () => select(1);
+document.getElementById('pause').onclick = (e) => { paused = !paused; e.target.textContent = paused ? '繼續' : '暫停'; };
+window.addEventListener('beforeunload', () => { if (ws && ws.readyState === 1) ws.send(`${player}|R`); });
+
+function plot(id, series, opts) {
+  const c = document.getElementById(id), dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== w * dpr) { c.width = w * dpr; c.height = h * dpr; }
+  const g = c.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  let lo = opts.min, hi = opts.max;
+  for (const s of series) for (const p of data) { const v = p[s.key]; if (v > hi) hi = v; if (v < lo) lo = v; }
+  const pad = 26, Y = (v) => h - 8 - ((v - lo) / (hi - lo)) * (h - 16), X = (i) => pad + (i / (N - 1)) * (w - pad - 6);
+  g.font = '11px system-ui'; g.fillStyle = 'rgba(255,255,255,0.55)'; g.strokeStyle = 'rgba(255,255,255,0.08)'; g.lineWidth = 1;
+  for (let k = 0; k <= 4; k++) {
+    const v = lo + ((hi - lo) * k) / 4;
+    g.beginPath(); g.moveTo(pad, Y(v)); g.lineTo(w - 6, Y(v)); g.stroke();
+    g.fillText(Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1), 2, Y(v) + 4);
+  }
+  if (opts.line !== undefined) {
+    g.strokeStyle = '#ff6b6b'; g.setLineDash([6, 4]);
+    g.beginPath(); g.moveTo(pad, Y(opts.line)); g.lineTo(w - 6, Y(opts.line)); g.stroke(); g.setLineDash([]);
+  }
+  const off = N - data.length;
+  for (const s of series) {
+    g.strokeStyle = s.color; g.lineWidth = s.width || 1.5; g.beginPath();
+    data.forEach((p, i) => { const x = X(i + off), y = Y(p[s.key]); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.stroke();
+  }
+  if (opts.hits) {
+    g.strokeStyle = '#ffffff'; g.fillStyle = '#ffffff'; g.lineWidth = 1;
+    data.forEach((p, i) => {
+      if (p.hit === null) return;
+      const x = X(i + off);
+      g.beginPath(); g.moveTo(x, 4); g.lineTo(x, h - 4); g.stroke();
+      g.fillText(`${p.hit} dps`, Math.min(x + 4, w - 60), 14);
+    });
+  }
+}
+
+function frame() {
+  plot('c0', [{ key: 'raw', color: '#6b7f99', width: 1 }, { key: 'filt', color: '#ffd34d', width: 1.8 }], { min: 0, max: 200, hits: true });
+  plot('c1', [{ key: 'cusum', color: '#7dff9b', width: 1.8 }], { min: 0, max: 12, line: 5, hits: true });
+  plot('c2', [{ key: 'ax', color: '#ff8a8a' }, { key: 'ay', color: '#8affa0' }, { key: 'az', color: '#8ab4ff' }], { min: -1.5, max: 1.5 });
+  document.getElementById('stat').textContent = info || '等待資料…';
+  document.getElementById('perf').innerHTML = perf;
+  requestAnimationFrame(frame);
+}
+connect();
+frame();
+</script>
+</body>
+</html>

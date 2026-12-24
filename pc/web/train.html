@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>揮拍樣板與辨識測試</title>
+<style>
+  :root { --bg: #0d1420; --panel: #172133; --line: #2b3a55; --text: #e8eefc; --dim: #9aa7ba;
+          --p0: #4c9aff; --p1: #ff6b6b; --ok: #7dff9b; --warn: #ffd34d; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 system-ui, "Microsoft JhengHei", sans-serif; }
+  header { padding: 18px 24px 6px; }
+  h1 { margin: 0; font-size: 24px; letter-spacing: 2px; }
+  header p { margin: 4px 0 0; color: var(--dim); max-width: 900px; }
+  a { color: #9cc7ff; }
+  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 18px; padding: 18px 24px 32px; }
+  .board { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; border-top: 4px solid var(--p0); }
+  .board.p1 { border-top-color: var(--p1); }
+  .board h2 { margin: 0; font-size: 18px; }
+  .state { color: var(--dim); font-size: 13px; margin-bottom: 10px; }
+  .state .ok { color: var(--ok); } .state .off { color: var(--dim); } .state .warn { color: var(--warn); }
+  .stroke { display: grid; grid-template-columns: 1fr auto auto; gap: 8px 10px; align-items: center;
+            padding: 10px 0; border-top: 1px solid var(--line); }
+  .stroke b { font-size: 16px; }
+  .stroke small { display: block; color: var(--dim); font-size: 13px; }
+  .dots { letter-spacing: 3px; font-size: 16px; color: var(--ok); white-space: nowrap; }
+  .dots i { color: #3a4a66; font-style: normal; }
+  button { font: inherit; color: var(--text); background: rgba(76,154,255,0.16); border: 1px solid var(--line);
+           border-radius: 9px; padding: 6px 12px; cursor: pointer; }
+  button:hover:not(:disabled) { background: rgba(76,154,255,0.32); border-color: var(--p0); }
+  button:disabled { opacity: 0.4; cursor: default; }
+  button.armed { background: var(--warn); color: #1b1400; border-color: var(--warn); font-weight: 700; }
+  button.ghost { background: transparent; color: var(--dim); padding: 6px 8px; }
+  .actions { display: flex; gap: 10px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+  button.save.dirty { background: #1f6f3a; border-color: var(--ok); font-weight: 700; }
+  .hint { color: var(--warn); font-size: 13px; min-height: 1.6em; }
+  .result { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .result h3 { margin: 0 0 6px; font-size: 14px; color: var(--dim); font-weight: 400; }
+  .verdict { font-size: 26px; font-weight: 700; min-height: 1.5em; }
+  .verdict small { font-size: 13px; font-weight: 400; color: var(--dim); margin-left: 8px; }
+  .bar { display: grid; grid-template-columns: 48px 1fr 44px; gap: 8px; align-items: center; font-size: 13px; margin: 3px 0; }
+  .bar .track { height: 10px; background: #0d1420; border-radius: 5px; overflow: hidden; }
+  .bar .fill { height: 100%; background: #51627f; border-radius: 5px; }
+  .bar.best .fill { background: var(--ok); }
+  .bar .num { text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
+  .perf { color: var(--dim); font-size: 12px; margin-top: 8px; }
+  .validation table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  .validation th, .validation td { text-align: center; border-bottom: 1px solid var(--line); padding: 4px 1px; }
+  .validation td.correct { color: var(--ok); font-weight: bold; }
+  @media (max-width: 480px) { main { grid-template-columns: minmax(0,1fr); padding: 10px; } .board { padding: 12px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>揮拍樣板與辨識測試</h1>
+  <p>先看<a href="coach.html" target="_blank">揮拍動畫</a>（第 5、6 種「反手挑球」「接殺」不必錄），選擇持拍手和角度。拿穩板子，擺好起拍姿勢再按「錄一次」。每類各錄 3～5 拍，最後按「存到板子」。每位玩家各錄自己的動作。
+     <a href="./">回到遊戲</a></p>
+</header>
+<details style="margin:4px 22px"><summary style="cursor:pointer;color:#85efca">展開跟練動畫，可慢放或停在擊球點</summary>
+<iframe src="coach.html" loading="lazy" title="揮拍示範" style="width:100%;height:min(85vh,840px);border:0"></iframe></details>
+<main id="boards"></main>
+
+<script type="module">
+import { RacketInput, BoardLink, STROKE_NAMES } from './js/input.js';
+
+const HOW = ['', '球在頭頂，由後往前揮（高遠球、殺球的動作）', '球在腰部以下，由下往上撈（挑球、放小球）',
+  '球在身體側邊，水平往前揮', '用手背那一側揮（球在持拍手的另一邊）'];
+const PER_CLASS = 5;
+const rackets = [new RacketInput(0), new RacketInput(1)];
+const hint = ['', ''];
+const undo = [0,0];
+const notes = ['', ''];
+const trials = rackets.map(() => ({ uid: null, model: '', expected: 0, rows: [] }));
+const outcomes = ['不認得', ...STROKE_NAMES.slice(1), '未收到揮拍', '缺辨識封包'];
+const classes = [1, 2, 3, 4];
+const link = new BoardLink(rackets, () => {
+  rackets.forEach((r, i) => {
+    if (!r.connected) {
+      r.train = r.uid = r.gesture = null;
+      undo[i] = 0;
+      notes[i] = '';
+      hint[i] = '';
+    }
+  });
+  render();
+});
+const root = document.getElementById('boards');
+
+rackets.forEach((r, i) => {
+  r.onTrain = () => {
+    const t = r.train, old = trials[i];
+    const counts = old.model.split('/').map(Number);
+    if (t.saved || old.uid !== r.uid) undo[i] = 0;
+    else if (old.model !== t.counts.join('/')) {
+      undo[i] = t.counts.findIndex((n,k) => n > counts[k]) + 1;
+      r.gesture = null;
+    }
+    hint[i] = '';
+    render();
+  };
+  r.onGesture = () => { notes[i] = ''; render(); };
+  r.onIgnored = (why, peak) => {
+    notes[i] = `已忽略${why === 'rebound' ? '緊接主拍的反向動作' : '慢速調整'}（${peak} dps）`;
+    render();
+  };
+  r.onHitReport = (g, meta) => {
+    if (meta.ignored) return;
+    notes[i] = `峰值 ${meta.peak} dps · 加速度 ${(meta.mg/1000).toFixed(2)} g`;
+    if (!g) r.gesture = null;
+    if (r.connected && trials[i].uid === r.uid && !r.train?.armed && trials[i].expected) {
+      finishTrial(i, g && Number.isInteger(g.cls) && g.cls >= 0 && g.cls <= 4 ? g.cls : 6);
+    }
+    render();
+  };
+});
+
+function send(i, c) { link.send(i, c); }
+
+function finishTrial(i, outcome) {
+  const trial = trials[i];
+  trial.rows.push({ expected: trial.expected, outcome });
+  trial.expected = 0;
+}
+
+function validation(i) {
+  const r = rackets[i], trial = trials[i], t = r.train;
+  if (r.uid && t && (trial.uid !== r.uid || trial.model !== t.counts.join('/'))) {
+    Object.assign(trial, { uid: r.uid, model: t.counts.join('/'), rows: [], expected: 0 });
+  }
+  const ready = r.connected && r.uid && t && !t.armed && !hint[i];
+  if (!ready || trial.uid !== r.uid) trial.expected = 0;
+  const { expected, rows } = trial;
+  const right = rows.filter(row => row.expected === row.outcome).length;
+  const button = (act, label, enabled) => `<button data-b="${i}" data-test="${act}" ${enabled ? '' : 'disabled'}>${label}</button>`;
+  const headers = [1, 2, 3, 4, 0, 5, 6];
+  const matrix = classes.map(c => `<tr><th scope="row">${STROKE_NAMES[c]}</th>${headers.map(k =>
+    `<td class="${c === k ? 'correct' : ''}">${rows.filter(row => row.expected === c && row.outcome === k).length}</td>`).join('')}</tr>`).join('');
+  return `<div class="result validation"><h3>用新揮拍測辨識</h3>
+    <div>${t && !t.counts.every(n => n >= 3) ? '建議四種動作各錄滿 3 拍再測。先選預定動作，再揮一次。' :
+      '先選這一拍要做的動作，再揮一次。若畫面仍在等待，可手動記下漏接。'}</div>
+    <div class="actions">${classes.map(c => button(c, STROKE_NAMES[c], ready && !expected)).join('')}</div>
+    ${expected ? `<div class="actions"><b>等待「${STROKE_NAMES[expected]}」</b>${button('miss', '已揮拍，未收到', true)}${button('cancel', '取消', true)}</div>` : ''}
+    <p><b>${rows.length ? `正確 ${right} / ${rows.length} 拍（${Math.round(100 * right / rows.length)}%）` : '尚無測試紀錄'}</b></p>
+    ${rows.length ? `<table><caption>每列是預定動作，每欄是收到的結果</caption><thead><tr><th>動作</th>${headers.map(k =>
+      `<th scope="col">${outcomes[k]}</th>`).join('')}</tr></thead><tbody>${matrix}</tbody></table>
+      <div class="actions">${button('export', '下載逐拍 CSV', true)}</div>` : ''}
+    <div class="perf">測試揮拍不會加入樣板。修改樣板或重整頁面前，請先下載本輪紀錄。</div></div>`;
+}
+
+function render() {
+  root.innerHTML = rackets.map((r, i) => {
+    const t = r.train, g = r.gesture;
+    const alive = r.connected;
+    const writable = alive && (r.port !== 'Wi-Fi' || r.wifi?.control);
+    const updated = r.info?.fw >= 21;
+    const next = t?.counts.findIndex(n => n < 3) ?? -1;
+    const guide = !t ? '' : t.armed ? `正在等「${STROKE_NAMES[t.armed]}」，只揮一次。`
+      : next >= 0 ? `下一步建議錄「${STROKE_NAMES[next+1]}」，還差 ${3-t.counts[next]} 拍。`
+      : t.saved ? '四類已存好。用下方的新揮拍測試，不會改動樣板。' : '四類都已錄滿 3 拍。請按「存到板子」。';
+    const state = !link.connected ? '<span class="off">橋接程式未連線（請執行 start.bat）</span>'
+      : !alive ? '<span class="off">沒有偵測到板子</span>'
+      : `<span class="ok">${r.port === 'BLE' ? '藍牙' : r.port}</span> · 板子 ${r.uid ?? '…'}` +
+        (!writable ? ' · Wi-Fi 僅接收，請切回 USB 進行訓練' :
+          t && !t.saved ? ' · <span class="warn">有尚未儲存的變更</span>' :
+          t?.counts.some(n => n) ? ' · <span class="ok">樣板已存在板子裡</span>' :
+          t ? ' · 尚未錄製樣板' : '');
+    const strokes = [1, 2, 3, 4].map((c) => {
+      const n = t ? t.counts[c - 1] : 0, armed = t && t.armed === c;
+      return `<div class="stroke">
+        <div><b>${STROKE_NAMES[c]}</b> <a href="coach.html#${c}" target="_blank">看動畫</a><small>${HOW[c]}</small></div>
+        <div class="dots">${'●'.repeat(n)}<i>${'●'.repeat(PER_CLASS - n)}</i></div>
+        <div>
+          <button data-b="${i}" data-c="${armed ? '0' : c}" class="${armed ? 'armed' : ''}" ${!writable || !t || hint[i] || (!armed && (t.armed || n >= PER_CLASS)) ? 'disabled' : ''}>
+            ${armed ? '請揮拍…（按一下取消）' : n >= PER_CLASS ? '已滿' : '錄一次'}</button>
+          <button data-b="${i}" data-c="${(updated?'abcD':'abcd')[c - 1]}" class="ghost" ${!writable || n === 0 || t.armed || hint[i] || (c===4 && !updated && r.port!=='BLE') ? 'disabled' : ''} title="清掉這一種的樣板">清除</button>
+        </div></div>`;
+    }).join('');
+    let result = '<div class="verdict">—<small>還沒有揮拍</small></div>';
+    if (g) {
+      const max = Math.max(60, ...g.d.filter((v) => v >= 0));
+      const bars = [1, 2, 3, 4].map((c) => {
+        const v = g.d[c - 1];
+        return `<div class="bar ${g.cls === c ? 'best' : ''}"><span>${STROKE_NAMES[c]}</span>
+          <div class="track"><div class="fill" style="width:${v < 0 ? 0 : Math.max(3, 100 * (1 - v / max))}%"></div></div>
+          <span class="num">${v < 0 ? '無樣板' : v}</span></div>`;
+      }).join('');
+      const reason = g.d.every(x => x < 0) ? '還沒有樣板' : g.second >= 0 && 10*g.best >= 9*g.second ?
+        '兩類距離接近，先檢查是否混入其他動作' : '可能距離過大或相似樣板不足';
+      result = `<div class="verdict">${g.cls ? STROKE_NAMES[g.cls] : '未分類'}<small>${g.cls ? '比對距離 '+g.d[g.cls-1]+'，越小越像' : reason} · ${g.us} µs</small></div>${bars}`;
+    }
+    return `<section class="board p${i}">
+      <h2>玩家 ${i + 1}</h2><div class="state">${state}</div>
+      <div class="hint">${guide}</div>
+      ${strokes}
+      <div class="actions">
+        <button data-b="${i}" data-c="W" class="save ${t && !t.saved ? 'dirty' : ''}" ${!writable || !t || t.saved || t.armed || hint[i] ? 'disabled' : ''}>存到板子</button>
+        <button data-b="${i}" data-c="y" class="ghost" ${!updated || !writable || !undo[i] || !t || t.armed || t.saved || hint[i] ? 'disabled' : ''}>撤銷上一拍${undo[i]?'（'+STROKE_NAMES[undo[i]]+'）':''}</button>
+        <button data-b="${i}" data-c="Z" class="ghost" ${!writable || !t || t.armed || hint[i] ? 'disabled' : ''}>全部清除</button>
+        ${r.wifi?.control ? '<span>指令走 USB，辨識結果走 Wi-Fi</span>' : ''}
+        <span class="hint">${hint[i]}</span>
+      </div>
+      <div class="result"><h3>上一次揮拍，板子的辨識結果</h3>${result}<span class="hint">${notes[i]}</span>
+        <div class="perf">${t ? `DTW 比對一個樣板：定點 ${t.fixUs} µs，浮點 ${t.f32Us} µs（開機時在板子上量的）` : ''}</div></div>
+      ${validation(i)}
+    </section>`;
+  }).join('');
+}
+
+root.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || b.disabled) return;
+  const i = +b.dataset.b, c = b.dataset.c;
+  const action = b.dataset.test, trial = trials[i];
+  if (action) {
+    if (action === 'export') {
+      const lines = [['板子', '四類樣板數', '拍次', '預定動作', '結果'], ...trial.rows.map((row, n) =>
+        [trial.uid, trial.model, n + 1, STROKE_NAMES[row.expected], outcomes[row.outcome]])];
+      const url = URL.createObjectURL(new Blob(['\uFEFF' + lines.map(row => row.join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+      const a = document.createElement('a');
+      a.href = url; a.download = `揮拍測試-${trial.uid}.csv`; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } else if (action === 'miss' && trial.expected) finishTrial(i, 5);
+    else if (action === 'cancel') trial.expected = 0;
+    else if (classes.includes(+action)) {
+      rackets[i].pendingGesture = null;
+      trial.expected = +action;
+    }
+    render();
+    return;
+  }
+  if (c === 'Z' && !confirm(`清掉玩家 ${i + 1} 的全部樣板？（要再按「存到板子」才會真的從板子裡刪掉）`)) return;
+  if ('abcdD'.includes(c) && !confirm(`清除玩家 ${i+1} 的「${STROKE_NAMES['abcd'.indexOf(c.toLowerCase())+1]}」樣板？`)) return;
+  hint[i] = '等待板子回報…';
+  trial.expected = 0;
+  send(i, c);
+  render();
+});
+
+// 板子不會主動報告樣板狀態：連上之後問一次，沒收到就每 2 秒再問
+setInterval(() => {
+  rackets.forEach((r, i) => { if (r.connected && (r.port !== 'Wi-Fi' || r.wifi?.control) && (!r.train || hint[i])) send(i, 't'); });
+}, 2000);
+render();
+window.__train = { rackets, link };
+</script>
+</body>
+</html>

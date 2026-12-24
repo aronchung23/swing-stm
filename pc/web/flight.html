@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>擊球與球路實驗｜體感羽球</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin:0; background:#10242c; color:#f3f7f4; font:16px/1.55 "Microsoft JhengHei",system-ui,sans-serif }
+  main { max-width:1000px; margin:auto; padding:clamp(16px,4vw,46px) }
+  h1 { font-size:clamp(28px,5vw,42px); margin:0 0 8px }
+  p { color:#c1d4d2; margin:0 0 18px }
+  .panel { background:#19343c; border:1px solid #3c5760; border-radius:12px; padding:clamp(14px,3vw,24px) }
+  .controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(155px,1fr)); gap:20px; align-items:end }
+  label { display:block } output { color:#9ceec8; float:right; font-variant-numeric:tabular-nums }
+  select,input { width:100%; accent-color:#79e2af }
+  select { font:inherit; padding:6px; background:#10242c; color:white; border:1px solid #728c90; border-radius:4px }
+  figure { margin:18px 0 }
+  canvas { display:block; width:100%; height:clamp(260px,40vw,360px); background:#102a31; border-radius:8px }
+  figcaption { color:#c1d4d2; font-size:14px; margin:6px 0 }
+  .metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); margin:0; gap:14px }
+  dt { color:#c1d4d2; font-size:14px } dd { margin:0; font-weight:700; font-size:clamp(17px,2.2vw,22px) }
+</style>
+</head>
+<body><main>
+  <h1>擊球與球路實驗</h1>
+  <p>在己方距網 3.60 m 處擊球，拍弦中心與球同高。關閉擊球輔助，調整擊球高度、揮拍角度和球偏離拍心的距離。</p>
+  <section class="panel" aria-label="球路模擬">
+    <div class="controls">
+      <label>示範情境<select id="preset">
+        <option value="smash">過網殺球</option><option value="net">下壓掛網</option><option value="clear">高遠球</option>
+        <option value="drive">近水平重拍</option><option value="low">低點下壓</option><option value="drop">輕吊網前</option>
+        <option value="edge">偏心擊球</option><option value="miss">拍框外</option><option value="custom" disabled>自訂</option>
+      </select></label>
+      <label>揮拍仰角 <output id="elevOut" for="elevation"></output><input type="range" id="elevation" min="-35" max="60" step="1"></label>
+      <label>揮拍力道 <output id="powerOut" for="power"></output><input type="range" id="power" min="0" max="100" step="1"></label>
+      <label>偏離拍心 <output id="offOut" for="offset"></output><input type="range" id="offset" min="0" max="40" step="1"></label>
+      <label>擊球高度 <output id="heightOut" for="height"></output><input type="range" id="height" min="65" max="230" step="5"></label>
+    </div>
+    <figure>
+      <canvas id="profile" role="img" aria-label="羽球飛行側視圖，左側是己方，右側是對方"></canvas>
+      <figcaption>側視圖 · 綠線為預測球路，橘點為遊戲逐格模擬的落點。</figcaption>
+    </figure>
+    <dl class="metrics" aria-live="polite">
+      <div><dt>擊球結果</dt><dd id="result"></dd></div>
+      <div><dt>模擬初速</dt><dd id="speed"></dd></div>
+      <div><dt>球到網面時高度</dt><dd id="netHeight"></dd></div>
+      <div><dt>落點距網</dt><dd id="landing"></dd></div>
+      <div><dt>預測落點誤差</dt><dd id="error"></dd></div>
+    </dl>
+  </section>
+</main>
+<script type="module">
+import { COURT, SHOT_NAMES } from './js/sim.js';
+import { runTrial } from './js/flight-trial.js';
+
+const $ = id => document.getElementById(id);
+const presets = { smash:[-4,85,0,220], net:[-15,85,0,220], clear:[30,40,0,220],
+  drive:[-1,85,0,220], low:[-4,85,0,135], drop:[5,10,0,220], edge:[18,60,12,220], miss:[18,60,20,220] };
+const inputs = ['elevation','power','offset','height'].map($);
+const canvas = $('profile');
+let trial;
+
+function draw() {
+  const w = canvas.clientWidth, h = canvas.clientHeight, scale = devicePixelRatio || 1;
+  canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
+  const ctx = canvas.getContext('2d'); ctx.scale(scale, scale);
+  const path = trial?.prediction.path ?? [];
+  const extent = Math.max(7.5, ...path.map(p => Math.abs(p.z) + 0.5));
+  const top = Math.max(4, ...path.map(p => p.y + 0.6));
+  const X = z => 18 + (extent - z) / (2 * extent) * (w - 36);
+  const Y = y => h - 30 - y / top * (h - 50);
+  function line(x1,y1,x2,y2,color,width) {
+    ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.strokeStyle=color; ctx.lineWidth=width; ctx.stroke();
+  }
+  function dot(x,y,r,color) {
+    ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle=color; ctx.fill();
+  }
+  ctx.font='13px system-ui'; ctx.textAlign='center';
+  line(X(COURT.halfLen),Y(0),X(-COURT.halfLen),Y(0),'#8db3a4',2);
+  for (const [z,label] of [[COURT.halfLen,'己方底線'],[0,'球網'],[-COURT.halfLen,'對方底線']]) {
+    line(X(z),Y(0),X(z),Y(z === 0 ? COURT.netH : 0.12),'#bfcec8',z === 0 ? 3 : 1);
+    ctx.fillStyle='#d8e4df'; ctx.fillText(label,X(z),h-8);
+  }
+  ctx.fillText('1.55 m',X(0),Y(COURT.netH)-8);
+  const start = trial?.hit.pos ?? [0,Number($('height').value)/100,3.6];
+  dot(X(start[2]),Y(start[1]),4,'#fff');
+  if (!trial) { ctx.fillText('出手當下未碰球',w/2,32); return }
+  ctx.beginPath(); ctx.moveTo(X(start[2]),Y(start[1]));
+  for (const p of path) ctx.lineTo(X(p.z),Y(p.y));
+  ctx.strokeStyle='#81e7b1'; ctx.lineWidth=3; ctx.stroke();
+  const land = trial.point.pos;
+  dot(X(land[2]),Y(0),5,'#ffb36b');
+}
+
+function update() {
+  const [elevation,power,offset,height] = inputs.map(input => Number(input.value));
+  $('elevOut').textContent=elevation+'°'; $('powerOut').textContent=power+'%'; $('offOut').textContent=offset+' cm';
+  $('heightOut').textContent=(height/100).toFixed(2)+' m';
+  trial=runTrial({ elevation, power:power/100, offset:offset/100, height:height/100 });
+  const p=trial?.prediction, land=trial?.point.pos;
+  $('result').textContent=trial ? SHOT_NAMES[trial.hit.shot]+' · '+(trial.point.reason==='得分'?'界內':trial.point.reason) : '出手當下未碰球';
+  $('speed').textContent=trial ? Math.round(trial.hit.speed*3.6)+' km/h' : '—';
+  $('netHeight').textContent=p?.netY != null ? p.netY.toFixed(2)+' m' : '未到網面';
+  $('landing').textContent=land ? (land[2]>0?'己方 ':'對方 ')+Math.abs(land[2]).toFixed(2)+' m' : '—';
+  $('error').textContent=p ? (100*Math.hypot(p.land[0]-land[0],p.land[2]-land[2])).toFixed(1)+' cm' : '—';
+  draw();
+}
+function selectPreset() {
+  presets[$('preset').value].forEach((v,i) => { inputs[i].value=v }); update();
+}
+$('preset').addEventListener('change', selectPreset);
+for (const input of inputs) input.addEventListener('input', () => { $('preset').value='custom'; update() });
+window.addEventListener('resize',draw);
+selectPreset();
+</script></body></html>

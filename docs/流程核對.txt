@@ -1,0 +1,24 @@
+一、原始碼的先後
+  ✓ 原始碼 中斷 g_drdy_t_us = micros:54 → osSemaphoreRelease:55
+  ✓ 原始碼 sensor osSemaphoreAcquire:43 → imu_read_raw:51 → osMessageQueuePut:57
+  ✓ 原始碼 讀取 HAL_I2C_Mem_Read_IT:152 → osSemaphoreAcquire:154
+  ✓ 原始碼 dsp osMessageQueueGet:255 → filter_process:288 → gesture_command:307 → ahrs_update:345 → swing_update:350 → if :353 → gesture_on_swing:354 → app_post:365
+  ✓ 原始碼 辨識 dtw_classify:100 → app_post:116
+  ✓ 原始碼 comm uart_getc:130 → app_command:157 → osThreadFlagsWait:161
+  ✓ 原始碼 wifi 傳送 osMessageQueueGet:555 → app_format_msg:561 → memcpy:576 → send_frame:586
+  ✓ 原始碼 wifi 連線 join:608 → open_socket:623 → find_pc:629 → stream:634
+  ✓ 原始碼 wifi 開機 store_wifi_load:729 → choose:750 → run_link:760
+二、機器碼的呼叫先後（firmware/build-wifi/racket.elf）
+  ✓ 機器碼 sensor_thread osSemaphoreAcquire → imu_read_raw
+  ✓ 機器碼 imu_read_raw HAL_I2C_Mem_Read_IT → osSemaphoreAcquire
+  ✓ 機器碼 HAL_I2C_MemRxCpltCallback osSemaphoreRelease
+  ✓ 機器碼 dsp_thread osMessageQueueGet → filter_process → osMessageQueueGet → ahrs_update → swing_update → gesture_on_swing → app_post
+  ✓ 機器碼 gesture_on_swing dtw_classify → app_post
+  ✓ 機器碼 comm_thread uart_getc → app_command → osThreadFlagsWait
+  ✓ 機器碼 wifi_worker store_wifi_load → say_hello → heard_hello → osMessageQueueGet → app_format_msg → memcpy → send_frame
+三、板子上實際跑的先後（COM5，硬體中斷點）
+  ✓ 實際執行 sensor → dsp：35 次前後關係，0 次不符
+  ✓ 實際執行 dsp 每一筆：71 次前後關係，0 次不符
+  ✓ 實際執行 電腦來的指令：29 次前後關係，0 次不符
+  ✓ 實際執行 是一拍：13 次前後關係，0 次不符
+全部符合 20/20

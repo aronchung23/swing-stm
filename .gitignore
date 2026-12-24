@@ -1,0 +1,28 @@
+firmware/build/
+firmware/build-wifi/
+firmware/build-bench/
+firmware/backups/
+firmware/build-*/
+firmware/test/*.exe
+tools/cycle_bench/build/
+__pycache__/
+*.pyc
+fir_response.png
+pc/logs/
+firmware/test/test_dtw
+.venv/
+.vscode/
+/.env*
+/*.mp4
+/*.pptx
+/*.pdf
+/*.txt
+!/requirements.txt
+
+# 板子備份與編譯結果：可能含已記住的 Wi-Fi 設定或本機路徑
+*.bin
+*.elf
+*.hex
+
+# 本機工具設定與 Office 暫存檔（含使用者名稱）
+~$*

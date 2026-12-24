@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>體感羽球</title>
+<style>
+  :root { --p0: #4c9aff; --p1: #ff6b6f; --panel: rgba(12, 20, 34, 0.82); --line: rgba(255,255,255,0.14); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0f1a2b; color: #f1f5fb;
+    font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", system-ui, sans-serif; }
+  canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .hud { position: fixed; inset: 0; pointer-events: none; }
+
+  .scoreboard { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex;
+    align-items: stretch; background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    overflow: hidden; font-variant-numeric: tabular-nums; }
+  .scoreboard .side { display: flex; align-items: center; gap: 12px; padding: 8px 18px; min-width: 150px; }
+  .scoreboard .side.p1 { flex-direction: row-reverse; }
+  .scoreboard .name { font-size: 15px; opacity: 0.9; white-space: nowrap; }
+  .scoreboard .pts { font-size: 40px; font-weight: 800; line-height: 1; }
+  .scoreboard .p0 .pts { color: var(--p0); } .scoreboard .p1 .pts { color: var(--p1); }
+  .scoreboard .mid { display: flex; align-items: center; padding: 0 10px; font-size: 13px; opacity: 0.7;
+    border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+  .serve-dot { width: 10px; height: 10px; border-radius: 50%; background: #ffd34d; visibility: hidden; }
+  .serve-dot.on { visibility: visible; }
+
+  .chip { position: absolute; bottom: 14px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; padding: 10px 14px; font-size: 13px; line-height: 1.5; min-width: 230px; }
+  .chip.p0 { left: 14px; border-left: 4px solid var(--p0); }
+  .chip.p1 { right: 14px; border-left: 4px solid var(--p1); }
+  .chip b { font-size: 14px; }
+  .cue {position:absolute;top:17%;transform:translateX(-50%);border-radius:28px;
+    padding:7px 16px;background:#092036df;color:#fff;font-weight:700;font-size:clamp(14px,1.65vw,23px)}
+  .cue.now {color:#08202d;background:#87f4ba}
+  .cue.smash {color:#fff;background:#d9363eee} .cue.smash.now {color:#3a0a0c;background:#ffd34d}
+  .chip .state { opacity: 0.85; }
+  .chip .ok { color: #7dff9b; } .chip .warn { color: #ffd34d; } .chip .off { color: #9aa7ba; }
+  .meter { height: 6px; background: rgba(255,255,255,0.12); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #7dff9b, #ffd34d, #ff6b6b); }
+
+  .popup { position: absolute; top: 34%; font-size: 44px; font-weight: 900; letter-spacing: 2px;
+    text-shadow: 0 3px 18px rgba(0,0,0,0.7); opacity: 0; transform: translate(-50%, 0) scale(0.8);
+    transition: opacity 0.12s, transform 0.12s; white-space: nowrap; text-align: center; }
+  .popup small { display: block; font-size: 18px; font-weight: 600; opacity: 0.9; letter-spacing: 0; }
+  .popup.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  .demo .chip { display: none; }
+  .demo .popup { top: auto !important; bottom: 18px; font-size: 22px; padding: 5px 12px;
+    background: var(--panel); border-radius: 8px; }
+  .demo #popup0 { left: 22% !important; }
+  .demo #popup1 { left: 78% !important; }
+  .demo .popup small { font-size: 13px; }
+  .banner { position: absolute; top: 18%; left: 50%; transform: translateX(-50%); font-size: 30px; font-weight: 800;
+    background: var(--panel); border: 1px solid var(--line); padding: 10px 26px; border-radius: 999px;
+    opacity: 0; transition: opacity 0.2s; white-space: nowrap; }
+  .banner.show { opacity: 1; }
+
+  .calib { position: absolute; top: 96px; width: min(360px, 44vw); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; font-size: 15px; line-height: 1.6; display: none; }
+  .calib.p0 { left: 14px; border-top: 4px solid var(--p0); }
+  .calib.p1 { right: 14px; border-top: 4px solid var(--p1); }
+  .calib.show { display: block; }
+  .calib h3 { margin: 0 0 4px; font-size: 16px; }
+  .calib .step { font-size: 13px; opacity: 0.7; }
+  .calib .msg { color: #7dff9b; min-height: 1.6em; font-size: 14px; }
+
+  .lost { position: absolute; top: 24%; left: 50%; transform: translateX(-50%); width: min(600px, 86vw); text-align: center;
+    background: rgba(44, 14, 18, 0.95); border: 2px solid #ff6b6b; border-radius: 18px; padding: 20px 26px; font-size: 19px; line-height: 1.7; }
+  .lost[hidden] { display: none; }
+  .lost h3 { margin: 0 0 6px; font-size: 30px; color: #ff9b9b; }
+  .lost b { color: #ffd34d; }
+  .lost small { display: block; margin-top: 10px; font-size: 14px; opacity: 0.8; }
+
+  .check { position: absolute; top: 96px; left: 50%; transform: translateX(-50%); width: min(540px, 46vw);
+    background: var(--panel); border: 1px solid var(--line); border-top: 4px solid #ffd34d; border-radius: 14px;
+    padding: 12px 18px; font-size: 15px; line-height: 1.6; }
+  .check[hidden] { display: none; }
+  .check h3 { margin: 0; font-size: 22px; }
+  .check p { margin: 2px 0 8px; }
+  .check .step, .check .hint { font-size: 13px; opacity: 0.75; }
+  .check .count { font-size: 17px; } .check .count b { font-size: 30px; color: #ffd34d; }
+  .check .verdict { font-weight: 700; } .check .verdict.pass { color: #7dff9b; } .check .verdict.fail { color: #ff8a8a; }
+  .check .wait { color: #ffd34d; }
+  .check .bar { height: 8px; background: rgba(255,255,255,0.12); border-radius: 4px; overflow: hidden; margin: 6px 0; }
+  .check .bar i { display: block; height: 100%; background: #7dff9b; }
+  .check table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 6px; }
+  .check td { padding: 4px 6px; vertical-align: top; border-top: 1px solid var(--line); }
+  .check td:nth-child(2) { white-space: nowrap; }
+  .check tr.pass td:first-child { color: #7dff9b; } .check tr.fail td:first-child { color: #ff8a8a; }
+  .check kbd { background: rgba(255,255,255,0.14); border-radius: 4px; padding: 1px 6px; font: inherit; }
+
+  .menu { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(8, 14, 24, 0.72); pointer-events: auto; overflow-y: auto; padding: 12px 0; }
+  .menu.hide { display: none; }
+  .menu .card { background: var(--panel); border: 1px solid var(--line); border-radius: 20px;
+    padding: 30px 34px; width: min(560px, 92vw); text-align: center; margin: auto; }   /* 視窗太矮時可以捲動，不會切掉上面 */
+  .menu h1 { margin: 0 0 4px; font-size: 40px; letter-spacing: 4px; }
+  .menu p.sub { margin: 0 0 22px; opacity: 0.75; font-size: 15px; }
+  .menu button { display: block; width: 100%; margin: 10px 0; padding: 14px 18px; font: inherit; font-size: 19px;
+    font-weight: 700; color: #f1f5fb; background: rgba(255,255,255,0.08); border: 1px solid var(--line);
+    border-radius: 12px; cursor: pointer; }
+  .menu button:hover, .menu button:focus-visible { background: rgba(76,154,255,0.3); border-color: var(--p0); outline: none; }
+  .menu button small { display: block; font-size: 13px; font-weight: 400; opacity: 0.75; margin-top: 2px; }
+  .menu .drill-title { margin: 16px 0 0; font-size: 14px; opacity: 0.8; text-align: left; }
+  .menu .drills { display: flex; gap: 8px; }
+  .menu .drills button { margin: 6px 0 0; padding: 10px 8px; font-size: 17px; }
+  .menu .opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; font-size: 15px; }
+  .menu .opt select { font: inherit; font-size: 15px; padding: 6px 10px; border-radius: 8px; color: inherit;
+    background: rgba(255,255,255,0.1); border: 1px solid var(--line); }
+  .menu .opt option { color: #111; }
+  .menu .help { margin-top: 18px; font-size: 13px; line-height: 1.7; opacity: 0.8; text-align: left; }
+  .menu .help kbd { background: rgba(255,255,255,0.14); border-radius: 4px; padding: 1px 6px; font: inherit; }
+  .menu a { color: #9cc7ff; }
+  .result { font-size: 26px; font-weight: 800; margin-bottom: 14px; color: #ffd34d; min-height: 0; }
+</style>
+<style>
+  #timing { position:fixed; bottom:8px; left:8px; max-width:calc(100vw - 16px); overflow:auto;
+    background:var(--panel); padding:10px 14px; border-radius:10px; font-size:13px; }
+  #timing table { border-collapse:collapse; text-align:right; }
+  #timing th, #timing td { padding:2px 6px; }
+  #timing th:first-child { text-align:left; }
+  #timing p { margin:5px 0; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div class="hud">
+  <div class="scoreboard">
+    <div class="side p0"><span class="name" id="name0">玩家 1</span><span class="serve-dot" id="serve0"></span><span class="pts" id="pts0">0</span></div>
+    <div class="mid" id="target">先得 11 分</div>
+    <div class="side p1"><span class="name" id="name1">玩家 2</span><span class="serve-dot" id="serve1"></span><span class="pts" id="pts1">0</span></div>
+  </div>
+
+  <div class="banner" id="banner"></div>
+  <div class="cue" id="cue0" hidden></div>
+  <div class="cue" id="cue1" hidden></div>
+  <div class="popup" id="popup0"></div>
+  <div class="popup" id="popup1"></div>
+
+  <div class="lost" id="lost" hidden></div>
+  <div class="check" id="check" hidden></div>
+  <div class="calib p0" id="calib0"></div>
+  <div class="calib p1" id="calib1"></div>
+
+  <div class="chip p0" id="chip0"></div>
+  <div class="chip p1" id="chip1"></div>
+</div>
+
+<div class="menu" id="menu">
+  <div class="card">
+    <h1>體感羽球</h1>
+    <p class="sub">拿起 STM32 板子當球拍，揮拍擊球</p>
+    <div class="result" id="result"></div>
+    <button data-mode="1p">單人對電腦<small>玩家 1 用板子（或鍵盤），對手是電腦</small></button>
+    <button data-mode="2p">雙人對戰<small>兩塊板子，左右分割畫面</small></button>
+    <button data-mode="demo">觀看電腦對打<small>不用板子，從場邊看完整比賽</small></button>
+    <p class="drill-title">逐步檢查：一項確認沒問題，再做下一項</p>
+    <button data-mode="check">步驟 1：揮拍檢查<small>不發球；照指示擺姿勢、揮拍，看程式量到的方向、力道、次數對不對</small></button>
+    <p class="drill-title">發球機練習：電腦一直送同一種球，每組 10 顆；混合球三種隨機，共 50 顆</p>
+    <div class="drills">
+      <button data-mode="1p" data-feed="high">高球<small>頭上擊球</small></button>
+      <button data-mode="1p" data-feed="mid">平球<small>胸前平抽</small></button>
+      <button data-mode="1p" data-feed="low">網前低球<small>低手挑球</small></button>
+      <button data-mode="1p" data-feed="mix">混合球 50 顆<small>三種隨機，自己看高度選揮法</small></button>
+    </div>
+    <p class="drill-title">弱點加強：故意發到容易打不到的位置，每組 10 顆；混合五種，共 30 顆</p>
+    <div class="drills">
+      <button data-mode="1p" data-feed="body">胸口球<small>舉高打，或等它掉到胸口平揮</small></button>
+      <button data-mode="1p" data-feed="right">右邊遠球<small>角色會跑過去，看高度揮</small></button>
+      <button data-mode="1p" data-feed="short">網前短球<small>等球往下掉，再往前上方挑</small></button>
+    </div>
+    <div class="drills">
+      <button data-mode="1p" data-feed="left">左邊球<small>反手：拍子移到左邊，輕輕往前上方推</small></button>
+      <button data-mode="1p" data-feed="smash">接殺球<small>拍子橫著放低、拍面朝前，不用揮</small></button>
+      <button data-mode="1p" data-feed="weak">混合 30 顆<small>五種隨機，看球判斷</small></button>
+    </div>
+    <label class="opt">擊球輔助
+      <select id="assist">
+        <option value="1">高：幾乎都會進</option>
+        <option value="0.6">中：小失誤會幫忙修正</option>
+        <option value="0.3">低：接近真實</option>
+        <option value="0">關：完全照物理</option>
+      </select>
+    </label>
+    <label class="opt">電腦對手
+      <select id="skill">
+        <option value="0.4">簡單</option>
+        <option value="0.6">普通</option>
+        <option value="0.8">強</option>
+        <option value="1">很強</option>
+      </select>
+    </label>
+    <label class="opt">提示（遊戲中按 H 切換）
+      <select id="hints">
+        <option value="all">全部：什麼時候揮、為什麼揮空</option>
+        <option value="foe">只留對手殺球、放短的預告</option>
+        <option value="off">關閉</option>
+      </select>
+    </label>
+    <div class="help">
+      <b>握法：</b>手握有 USB 插孔的那條長邊，對面那條長邊是拍頭，藍色按鈕那面是拍面（校正時握錯會被擋下來）。<br>
+      <b>板子操作：</b>用<b>藍色按鈕那面</b>把球推出去，揮越快越遠。
+      低球、胸前的球：<b>藍色面朝哪，球就往哪飛</b>，朝前平推是平球，朝前上方推是挑球；側著掃過去力道會變小。
+      頭頂的球：往前上方揮是高遠球，往下壓是殺球，輕輕帶是吊球。球在頭頂要舉高打、球低要放低打；方向差太多會掛網或出界。
+      <b>左邊的低球用反手</b>：拍子移到身體左邊（只是移過去不算揮拍），等球掉下來再輕輕往前上方推；平推會掛網，太大力會出界，板子哪一面朝前都可以。
+      <b>對手殺球不用揮</b>：聽到嗶聲、看到紅色預告就把拍子橫著放低，拍面朝螢幕，放左邊右邊都可以，角色會自己站過去，球會彈回去。
+      藍色按鈕短按＝重新對準螢幕，長按＝重新校正。<br>
+      <b>沒有板子時用鍵盤：</b>玩家 1 <kbd>空白</kbd> 揮拍，搭配 <kbd>W</kbd> 高遠 / <kbd>S</kbd> 殺球、<kbd>A</kbd><kbd>D</kbd> 左右；
+      玩家 2 <kbd>Enter</kbd>，搭配 <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd>。<kbd>Esc</kbd> 回選單。<br>
+      <a href="flight.html" target="_blank">擊球與球路實驗（免板子，比較揮拍角度與落點）</a><br>
+      <a href="coach.html" target="_blank">看六種動作動畫（含反手挑球、接殺）</a> · <a href="train.html" target="_blank">跟著錄製樣板與測試辨識</a><br>
+      <a href="monitor.html" target="_blank">開啟訊號監看頁面（原始 / 濾波 / CUSUM 波形）</a>
+      <br><a href="?mode=demo&amp;timing=1" target="_blank">雙板 OS 延遲量測（韌體 v6）</a>
+    </div>
+  </div>
+</div>
+
+<section id="timing" hidden aria-label="OS 延遲量測">
+  <button id="runTiming">量測 100 次</button>
+  <label><input type="checkbox" id="timingRaw">同時接收 USB 原始波形</label>
+  <p id="timingState">等候任一塊 v6 球拍連線</p>
+  <div id="timingTable"></div>
+</section>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

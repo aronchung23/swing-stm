@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>跟著揮拍｜六種羽球動作</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#091522;color:#f1f8fa;font:16px/1.6 system-ui,"Microsoft JhengHei",sans-serif}
+main{max-width:1110px;margin:auto;padding:clamp(12px,3vw,32px)}
+header,nav,.controls,.row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+h1{margin:0;font-size:clamp(22px,3vw,32px)}h2{margin:6px 0;font-size:32px}
+header{margin-bottom:16px}a{color:#90e1f6}nav{flex-wrap:nowrap}
+button,select{color:inherit;background:#17293b;border:1px solid #33495c;border-radius:10px;font:inherit;padding:7px 13px;cursor:pointer}
+button:hover,select:hover{border-color:#71e7d0}
+nav button{flex:1;font-weight:700;padding:10px 2px}
+button[aria-pressed=true]{background:#85efca;color:#08262c;border-color:transparent}
+.panel{display:grid;grid-template-columns:1.9fr 1fr;border-radius:18px;background:#112335;border:1px solid #2b4154;overflow:hidden;margin:14px 0}
+.stage{position:relative;min-width:0;align-self:center}
+canvas{width:100%;display:block;touch-action:pan-y}
+aside{padding:clamp(14px,2vw,26px);align-self:center}
+ol{padding:0;list-style:none;margin:15px 0}
+li{display:grid;grid-template-columns:2em 1fr;align-items:start;color:#a3b9ca;padding:10px 0;border-bottom:1px solid #243d50}
+li.on{color:#85efca;font-weight:bold}
+.tip{font-size:15px;color:#ffdb9c}
+.sub{color:#a5bccc;font-size:14px}.accent{font-weight:700;color:#85efca;letter-spacing:.12em;font-size:14px}
+.controls{justify-content:start}input{width:100%;accent-color:#85efca;margin:0 0 15px;cursor:pointer}
+#toggle{min-width:80px}p{margin:10px 0}label{font-size:14px}
+@media(max-width:720px){.panel{grid-template-columns:1fr}h2{font-size:22px}li{padding:4px 0}ol{margin:4px 0}.sub{font-size:13px}aside{padding:12px 16px}button,select{padding:6px 9px}}
+</style>
+<main>
+<header><h1>跟著揮拍</h1><div class="controls">
+<select id="hand" aria-label="持拍手"><option value="1">右手持拍</option><option value="-1">左手持拍</option></select>
+<select id="angle" aria-label="觀看角度"><option value="auto">建議角度</option><option value="25">斜後方</option><option value="0">正後方</option><option value="82">側面</option></select></div></header>
+<nav id="choices" aria-label="動作"></nav>
+<div class="panel">
+<div class="stage"><canvas id="court" width="1200" height="912" aria-label="從球員背後觀看揮拍動畫，金色圓點為模擬擊球位置"></canvas></div>
+<aside><div class="accent" id="number"></div><h2 id="name"></h2>
+<div id="description"></div><ol id="steps"></ol><div class="tip" id="tip"></div></aside>
+</div>
+<input type="range" min="0" max="1000" id="scrub" aria-label="拖曳查看動作">
+<div class="controls"><button id="toggle">暫停</button><button id="impact">停在擊球點</button>
+<select id="speed" aria-label="播放速度"><option value="0.5">0.5 倍速</option><option selected value="1">教學速度</option><option value="1.5">1.5 倍速</option></select>
+<label><input type="checkbox" id="path" checked style="width:auto;margin:0"> 拍頭軌跡</label>
+</div>
+<p class="sub">先空手跟著做，再拿板子。金色點是想像中的球。動畫放慢了動作，正式錄製請用自然速度。留出擺臂空間和線材餘裕，保持同一握法。訓練頁按「錄一次」才會收樣板。</p>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const ctx=$('court').getContext('2d');
+const ahead=[.30,1.29,.40,.15,.68,.62];
+const moves=[
+ {name:'高手',desc:'想像球在頭頂前方。把拍頭舉高，向前揮過球的位置。',
+  steps:['屈肘，拍頭帶到肩膀後上方。','手臂往上伸，在頭頂前方碰球。','順勢往身體另一側收拍，再回預備姿勢。'],
+  tip:'先練高處往前打，不必用力殺球。',
+  keys:[ahead,[.42,1.67,-.23,-.25,.44,-.94],[.37,2.02,.23,.08,.97,.22],[-.19,1.12,.45,-.5,-.66,.57],ahead]},
+ {name:'低手',desc:'想像球落到腰部以下。拍頭先低，再輕輕往前上方挑。',
+  steps:['膝蓋微彎，拍頭放到持拍側下方。','讓拍頭從球的下方往前上方走。','手自然跟著球往前抬，放鬆回位。'],
+  tip:'像用湯匙撈起東西，手腕不用猛甩。',
+  keys:[ahead,[.49,.90,-.12,.40,-.76,-.43],[.42,.94,.40,.22,-.63,.75],[.31,1.54,.58,.03,.54,.85],ahead]},
+ {name:'平抽',desc:'想像球在胸口前方。拍頭沿著接近水平的線，從身旁往前送。',
+  steps:['手肘微彎，拍頭留在持拍側。','保持胸口高度，短短地往前打。','拍頭繼續往前一小段，再回到身前。'],
+  tip:'看綠線的高度，避免從頭頂往下壓。',
+  keys:[ahead,[.65,1.22,.05,.93,.19,-.34],[.52,1.29,.50,.79,.09,.61],[.09,1.31,.63,-.44,.02,.90],ahead]},
+ {name:'反手',desc:'這裡練反手平擋。把球想在持拍手的另一側，以手背朝前帶動球拍。',
+  steps:['持拍手移到身體另一側，手肘留在身前。','手背朝前，拍頭在身體前側往外推。','輕輕往前送，放鬆回到中間。'],
+  tip:'右手持拍就從左側打，左手持拍則相反。先練短動作。',
+  keys:[ahead,[-.28,1.16,.28,-.97,.24,.08],[-.13,1.25,.54,-.74,.19,.65],[.28,1.40,.59,.06,.28,.96],ahead]},
+ // 這兩種放在最後：訓練頁用編號 1～4 連到前四種動作
+ {name:'反手挑球',desc:'球落到持拍手的另一側、腰部附近。拍頭先放低，再輕輕往前上方推。',
+  steps:['看到「← 準備反手」：持拍手移到身體另一側，拍頭放低。','等到「現在往上挑」：手背朝前，輕輕往前上方推。','手順勢抬到胸口前，再回到中間。'],
+  tip:'平推會掛網，太大力會出界，用一半以下的力就好。板子哪一面朝前都可以。',
+  labels:['① 放低','② 往前上方推','③ 收拍'],
+  keys:[ahead,[-.26,.95,.16,-.74,-.66,-.10],[-.22,.97,.46,-.66,-.38,.65],[.02,1.46,.60,-.16,.62,.77],ahead]},
+ {name:'接殺',desc:'對手殺球時不要揮。拍子先橫著放低，角色會自己站過去，球碰到拍面就彈回去。',
+  steps:['聽到嗶聲、看到紅色預告：膝蓋彎，拍子橫著放低。','拍面朝螢幕，拿穩等球，讓球撞上來。','頂多輕輕往前送一點，再回到中間。'],
+  tip:'動畫示範放在左邊（反手擋），放右邊也可以。拍子舉高就擋不到，所以越早放低越好。',
+  labels:['① 就位','② 擋球','③ 回位'],
+  keys:[ahead,[-.24,.96,.36,-.95,-.10,.22],[-.22,.97,.44,-.95,-.08,.28],[-.20,1.00,.50,-.94,-.04,.32],ahead]}
+];
+// 每種動作的建議觀看角度、身體往哪邊轉、膝蓋彎多少
+const view=[57,44,68,-20,-44,-20], twist=[1,1,1,-1,-1,-1], knee=[0,.11,0,0,.12,.13];
+const add=(a,b)=>a.map((x,i)=>x+b[i]), mul=(a,k)=>a.map(x=>x*k), sub=(a,b)=>add(a,mul(b,-1));
+const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),unit=a=>mul(a,1/(Math.hypot(...a)||1));
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const blend=(a,b,t)=>add(mul(a,1-t),mul(b,t));
+const clamp=x=>Math.min(1,Math.max(0,x));
+const smooth=x=>x*x*(3-2*x);
+let selected=0,phase=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ink='#eaf6ff', gold='#ffc969', mint='#80f4cd', muted='#95b6c9';
+function sample(t){
+  const k=moves[selected].keys;
+  const u=t<.27?smooth(t/.27):t<.73?1+2*smooth((t-.27)/.46):3+smooth((t-.73)/.27);
+  const i=Math.min(3,Math.floor(u)), f=u-i;
+  // Smooth interpolation of wrist and shaft. Endpoints are clamped.
+  const a=k[Math.max(0,i-1)], b=k[i], c=k[i+1], d=k[Math.min(4,i+2)];
+  const v=b.map((x,j)=>x+.5*f*(c[j]-a[j]+f*(2*a[j]-5*x+4*c[j]-d[j]+f*(3*(x-c[j])+d[j]-a[j]))));
+  const turn=[0,-.34,.17,.41,0], rot=twist[selected]*(turn[i]*(1-f)+turn[i+1]*f);
+  const dip=[0,.05,knee[selected],.055,0], y=1.42-dip[i]*(1-f)-dip[i+1]*f;
+  const shoulder=[.205*Math.cos(rot),y,.205*Math.sin(rot)];
+  const target=sub(v.slice(0,3),shoulder), dist=Math.min(.665,Math.hypot(...target));
+  const ax=unit(target), hand=add(shoulder,mul(ax,dist)), shaft=unit(v.slice(3));
+  const bend=selected===0?[.55,-.28,-.62]:[.52,-1,.08];
+  const out=unit(sub(bend,mul(ax,dot(ax,bend))));
+  const elbow=add(blend(shoulder,hand,.5),mul(out,Math.sqrt(.335**2-(dist*.5)**2)));
+  return {shoulder,elbow,hand,shaft,head:add(hand,mul(shaft,.52)),y,rot};
+}
+function draw(t){
+ const W=600,H=456, side=+$('hand').value;
+ const deg=$('angle').value==='auto'?view[selected]*side:+$('angle').value;
+ const ang=deg*Math.PI/180;
+ const ca=Math.cos(ang),sa=Math.sin(ang), scale=139;
+ function p([x,y,z]){
+   return [W/2+scale*(side*x*ca+(z-.3)*sa),399-scale*(y*.982+(z*ca-x*side*sa)*.19)];
+ }
+ ctx.setTransform(2,0,0,2,0,0);
+ const bg=ctx.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#102238');bg.addColorStop(1,'#183753');
+ ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+ function path(a,color,w,fill=false){
+  ctx.beginPath();a.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
+  ctx.lineCap=ctx.lineJoin='round';ctx.strokeStyle=ctx.fillStyle=color;ctx.lineWidth=w;
+  if(fill)ctx.fill();else ctx.stroke();
+ }
+ const line=(a,b,col,w)=>path([p(a),p(b)],col,w);
+ function oval([x,y],rx,ry,col){ctx.fillStyle=col;ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,2*Math.PI);ctx.fill()}
+ function text(str,x,y,color=ink,size=15,align='left'){
+   ctx.textAlign=align;ctx.font='bold '+size+'px "Microsoft JhengHei",sans-serif';ctx.fillStyle=color;ctx.fillText(str,x,y);
+ }
+ const {shoulder:s,elbow:e,hand:h,shaft:r,head:b,y}=sample(t);
+ const ball=sample(.5).head, mid=[0,y-.26,0], hip=[0,y-.49,0];
+ const skin='#ebb795',jersey='#328cdc',deep='#12203b';
+ path([[0,261],[W,261],[W,H],[0,H]],'#12404a',1,true);
+ for(let j=0;j<7;j++)path([[0,262+j*31],[W,262+j*31]],'#22525a',1);
+ for(let i=-4;i<5;i++)path([[300+62*i,262],[300+90*i,456]],'#22525a',1);
+ path([[0,333],[600,333]],'#44757c',2);
+ oval(p([0,0,0]),93,15,'#0a2b35');
+ // Contact trajectory in the same world coordinates as the racket.
+ if($('path').checked){
+   let track=[];
+   for(let i=0;i<=72;i++) track.push(p(sample(.27+i*.46/72).head));
+   ctx.setLineDash([4,6]);path(track,'#79c7bb',2);ctx.setLineDash([]);
+   if(t>.27)path(track.slice(0,Math.min(73,1+Math.round((t-.27)*72/.46))),mint,4);
+   const [x,z]=track[49], [x1,z1]=track[48], a=Math.atan2(z-z1,x-x1);
+   path([-.66,.66].map(k=>[x-12*Math.cos(a+k),z-12*Math.sin(a+k)]).toSpliced(1,0,[x,z]),mint,3);
+ }
+ function arm(S,E,H,active){
+   line(S,E,skin,14);line(E,H,skin,12);line(S,blend(S,E,.43),active?'#65abf4':jersey,20);
+   line(blend(E,H,.72),blend(E,H,.91),active?mint:'#e6f1ff',13);oval(p(H),8,8,skin);
+ }
+ function legs(sign){
+   const a=add(hip,[sign*.112,0,0]),foot=[sign*.265,.075,sign<0?.16:-.12];
+   const knee=[sign*.22,.47,.15+(1.42-y)*1.2+foot[2]];
+   line(a,knee,skin,21);line(knee,foot,skin,16);
+   line(blend(knee,foot,.57),foot,'#d4e8f2',17);
+   line(foot,add(foot,[sign*.04,-.02,.16]),'#f1fbff',18);
+   line(a,blend(a,knee,.52),deep,32);
+ }
+ const offS=[-s[0],y,-s[2]];
+ if(side>0)arm(offS,[-.37,y-.23,.085],[-.28,y-.13,.36],false);
+ legs(-1);legs(1);
+ line([0,y-.06,0],hip,deep,51);line([0,y,0],mid,jersey,57);line(mid,[0,hip[1]+.1,0],jersey,49);
+ line(offS,s,jersey,23);
+ const [cx,cy]=p(mid);
+ if(ang<1.1)text('01',cx,cy-7,'#daeeff',18,'center');
+ line([0,y,.015],[0,y+.125,.03],skin,18);
+ const [hx,hy]=p([0,y+.20,.04]);oval([hx,hy],19,22,skin);
+ oval([hx-3*sa,hy-5],20,20,'#162238');oval([hx-9*sa,hy-13],14,14,'#192942');
+ path([[hx-19,hy-4],[hx+19,hy-5]],mint,5);
+ if(side<0)arm(offS,[-.37,y-.23,.085],[-.28,y-.13,.36],false);
+ arm(s,e,h,true);
+ // Racket face is perpendicular to the forward vector projected across shaft.
+ const axis=unit(cross(r,[0,0,1]));
+ line(add(h,mul(r,-.08)),add(h,mul(r,.42)),ink,3);
+ line(add(h,mul(r,-.08)),add(h,mul(r,.085)),'#14233d',7);oval(p(h),7,7,skin);
+ const rim=Array.from({length:49},(_,j)=>add(b,add(mul(axis,.098*Math.cos(j*Math.PI/24)),mul(r,.13*Math.sin(j*Math.PI/24)))));
+ path(rim.map(p),'#cefff345',1,true);path(rim.map(p),mint,4);
+ for(let k=-.08;k<=.08;k+=.04){
+   const q=add(b,mul(axis,k)), d=.13*Math.sqrt(1-(k/.098)**2);
+   line(add(q,mul(r,d)),add(q,mul(r,-d)),'#cffcf9a0',1);
+ }
+ const [bx,by]=p(ball), pulse=1-clamp(Math.abs(t-.5)*9);
+ oval([bx,by],11+pulse*9,11+pulse*9,'#ffc96935');oval([bx,by],6,6,gold);
+ const flip=bx<114?1:bx>W-114||bx<W/2-30?-1:1;   // 標籤放在遠離身體的那一側
+ path([[bx+flip*9,by],[bx+flip*27,by-12],[bx+flip*75,by-12]],gold,1.3);
+ text('擊球點',bx+flip*51,by-18,gold,13,'center');
+ const step=t<.38?0:t<=.57?1:2;
+ text(moves[selected].name,20,34,ink,22);
+ text((moves[selected].labels??['① 引拍','② 擊球','③ 收拍'])[step],20,58,mint);
+ text(side===1?'右手':'左手',W-20,34,muted,14,'right');
+ text('●  持拍手',W-20,H-19,mint,14,'right');
+ for(const [i,li] of [...$('steps').children].entries())li.classList.toggle('on',i===step);
+ $('scrub').value=Math.round(t*1000);
+}
+function choose(i){
+ selected=i;phase=0;const m=moves[i];
+ $('number').textContent='動作 0'+(i+1)+' / 0'+moves.length;$('name').textContent=m.name;$('description').textContent=m.desc;$('tip').textContent=m.tip;
+ $('steps').innerHTML=m.steps.map((v,k)=>'<li><b>0'+(k+1)+'</b><span>'+v+'</span></li>').join('');
+ [...$('choices').children].forEach((b,k)=>b.setAttribute('aria-pressed',k===i));
+ draw(phase);
+}
+moves.forEach((m,i)=>{const b=document.createElement('button');b.textContent=m.name;b.onclick=()=>choose(i);$('choices').append(b)});
+function play(value){playing=value;$('toggle').textContent=playing?'暫停':'播放'}
+$('toggle').onclick=()=>play(!playing);
+$('impact').onclick=()=>{play(false);draw(phase=.5)};
+$('scrub').oninput=e=>{play(false);draw(phase=e.target.value/1000)};
+for(const id of ['angle','hand','path'])$(id).onchange=()=>draw(phase);
+choose(Math.max(0,Math.min(moves.length-1,(Number(location.hash.slice(1))||1)-1)));play(playing);
+let last=performance.now();
+function tick(now){
+ if(playing){phase=(phase+Math.min(60,now-last)*$('speed').value/4400)%1;draw(phase)}
+ last=now;requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</html>
